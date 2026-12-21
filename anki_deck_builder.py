@@ -537,7 +537,7 @@ def validate_normalized_card(card: dict[str, Any], *, deck_name: str, card_index
 def normalize_concept_text(text: str) -> str:
     text = html.unescape(text)
     text = re.sub(r"<[^>]+>", " ", text)
-    text = re.sub(r"[^0-9A-Za-z]+", " ", text)
+    text = re.sub(r"[\W_]+", " ", text)
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
@@ -836,6 +836,7 @@ def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> 
         deck.add_note(genanki.Note(model=model, fields=[front, back], tags=tags))
 
     pkg = genanki.Package(deck, media_files=media_files)
+    cache_path.unlink(missing_ok=True)
     output_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         pkg.write_to_file(str(output_file))
