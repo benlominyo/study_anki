@@ -5,8 +5,6 @@ import html
 import hashlib
 import json
 import re
-import shutil
-import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -91,28 +89,6 @@ __TIER2_CSS__
  border-radius: 0.25rem;
 }
 .nb strong { color: #255d8c; }
-.image-row {
- display: flex;
- gap: 0.75rem;
- flex-wrap: wrap;
- margin-top: 0.75rem;
-}
-.image-row figure {
- flex: 1 1 14rem;
- margin: 0;
-}
-figure { margin: 1rem 0; }
-figcaption {
- font-size: 0.78em;
- color: #3d3d3f;
- margin-top: 0.35rem;
-}
-img {
- max-width: 100%;
- height: auto;
- display: block;
- border-radius: 0.35rem;
-}
 ul {
  margin: 0.5rem 0 0.75rem 1.3rem;
 }
@@ -136,48 +112,6 @@ def file_digest(path: Path) -> str:
 def read_spec(spec_path: Path) -> dict[str, Any]:
     with spec_path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
-
-
-def normalize_image(value: Any) -> dict[str, str]:
-    if isinstance(value, str):
-        return {"src": value, "caption": ""}
-    if isinstance(value, dict) and "src" in value:
-        return {"src": str(value["src"]), "caption": str(value.get("caption", ""))}
-    raise ValueError(f"Invalid image spec: {value!r}")
-
-
-def packaged_media_name(path: Path, used_names: set[str]) -> str:
-    digest = hashlib.sha1(str(path).encode("utf-8")).hexdigest()[:8]
-    candidate = f"{path.stem}-{digest}{path.suffix}"
-    if candidate not in used_names:
-        used_names.add(candidate)
-        return candidate
-
-    suffix = 2
-    while True:
-        candidate = f"{path.stem}-{digest}-{suffix}{path.suffix}"
-        if candidate not in used_names:
-            used_names.add(candidate)
-            return candidate
-        suffix += 1
-
-
-def rewrite_image_src(back: str, image_src: str, replacement: str) -> str:
-    variants = {
-        image_src,
-        image_src.replace("\\", "/"),
-        image_src.replace("/", "\\"),
-        Path(image_src).name,
-    }
-    for variant in variants:
-        if not variant:
-            continue
-        back = re.sub(
-            rf'(<img[^>]*\bsrc=["\']){re.escape(variant)}(["\'])',
-            rf"\g<1>{replacement}\2",
-            back,
-        )
-    return back
 
 
 def has_tier2(back: str) -> bool:
@@ -496,6 +430,10 @@ def normalize_card(card: dict[str, Any], *, deck_name: str, card_index: int) -> 
     front = str(card["front"]).strip()
     back = normalize_tier2_markup(str(card["back"]), deck_name, card_index)
     _reject_unsafe_html(back, deck_name, card_index)
+    if "images" in card:
+        raise _card_error(deck_name, card_index, "images are not supported; remove the 'images' field")
+    if re.search(r"<img\b", back, re.IGNORECASE):
+        raise _card_error(deck_name, card_index, "images are not supported; remove <img> tags")
     if not front:
         raise _card_error(deck_name, card_index, "front must be non-empty")
     paragraph_count = _meaningful_paragraph_count(back)
@@ -625,30 +563,15 @@ def resolve_path(value: str | Path, base_dir: Path) -> Path:
     return base_dir / path
 
 
-def build_signature(spec: dict[str, Any], spec_dir: Path) -> str:
+def build_signature(spec: dict[str, Any]) -> str:
     normalized = dict(spec)
     normalized.pop("output_file", None)
-    local_images: list[dict[str, str]] = []
-
-    for entry in normalized["cards"]:
-        for image in [normalize_image(value) for value in entry.get("images", [])]:
-            src = image["src"]
-            if src.startswith("http://") or src.startswith("https://"):
-                continue
-            path = Path(src)
-            if not path.is_absolute():
-                path = spec_dir / path
-            local_images.append({
-                "src": str(path.resolve()),
-                "digest": file_digest(path),
-            })
 
     payload = {
         "builder_digest": file_digest(Path(__file__).resolve()),
         "helpers_digest": file_digest(Path(__file__).resolve().with_name("deck_spec_helpers.py")),
         "normalization_contract_version": NORMALIZATION_CONTRACT_VERSION,
         "spec": normalized,
-        "local_images": local_images,
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
@@ -672,7 +595,7 @@ def should_skip_creation(spec: dict[str, Any], spec_dir: Path, *, output_file: s
     except json.JSONDecodeError:
         return False
 
-    return cache.get("signature") == build_signature(spec, spec_dir)
+    return cache.get("signature") == build_signature(spec)
 
 
 def cache_path_for(output_file: Path) -> Path:
@@ -691,7 +614,6 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
 
     cards = spec["cards"]
     total_cards = len(cards)
-    cards_with_images = 0
     cards_with_tier2 = 0
     cards_with_tier2_in_both_paragraphs = 0
     tier2_paragraph_1_spans = 0
@@ -699,7 +621,6 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
     tier2_color_spans = {color: 0 for color in TIER2_PALETTE}
     cards_with_key = 0
     card_metrics: list[dict[str, Any]] = []
-    distinct_images: set[str] = set()
     violations: list[str] = []
 
     for index, entry in enumerate(cards, start=1):
@@ -737,44 +658,24 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
         for color in paragraph_colors[0] + paragraph_colors[1]:
             tier2_color_spans[color] += 1
 
-        images = [normalize_image(value) for value in entry.get("images", [])]
-        if images:
-            cards_with_images += 1
-        for image in images:
-            src = image["src"]
-            distinct_images.add(src)
-            if src.startswith("http://") or src.startswith("https://"):
-                if not any(host in src for host in ("upload.wikimedia.org", "nih.gov", "cdc.gov")):
-                    violations.append(f"Deck {spec['deck_name']!r}, card {index}: Unsupported remote image host: {src}")
-                if "transparent" in src.lower():
-                    violations.append(f"Deck {spec['deck_name']!r}, card {index}: Transparent image URL not allowed: {src}")
-                continue
-            path = Path(src)
-            if not path.is_absolute():
-                path = spec_dir / path
-            if not path.exists():
-                raise FileNotFoundError(f"Image not found: {path}")
-
     if violations:
         raise CardValidationError("Card validation failed:\n- " + "\n- ".join(violations))
 
     return {
         "cards": total_cards,
-        "cards_with_images": cards_with_images,
         "cards_with_key": cards_with_key,
         "cards_with_tier2": cards_with_tier2,
         "cards_with_tier2_in_both_paragraphs": cards_with_tier2_in_both_paragraphs,
         "tier2_paragraph_1_spans": tier2_paragraph_1_spans,
         "tier2_paragraph_2_spans": tier2_paragraph_2_spans,
         **{f"tier2_{color}_spans": count for color, count in tier2_color_spans.items()},
-        "distinct_images": len(distinct_images),
         "card_metrics": card_metrics,
     }
 
 
 def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> tuple[Path, dict[str, int], bool]:
     summary = inspect_spec(spec, spec_dir)
-    signature = build_signature(spec, spec_dir)
+    signature = build_signature(spec)
 
     deck_name = str(spec["deck_name"])
     model_name = str(spec.get("model_name", deck_name))
@@ -805,10 +706,6 @@ def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> 
     )
 
     deck = genanki.Deck(deck_id, deck_name)
-    media_files: list[Path] = []
-    media_dir = Path(tempfile.mkdtemp(prefix="anki-media-"))
-    used_names: set[str] = set()
-    staged_media: dict[Path, Path] = {}
 
     for index, entry in enumerate(spec["cards"], start=1):
         normalized = normalize_card(entry, deck_name=deck_name, card_index=index)
@@ -816,44 +713,18 @@ def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> 
         tags = [str(tag) for tag in normalized.get("tags", [])]
         back = str(normalized["back"])
         validate_normalized_card(normalized, deck_name=deck_name, card_index=index)
-        images = [normalize_image(value) for value in normalized.get("images", [])]
-        for image in images:
-            src = image["src"]
-            if src.startswith("http://") or src.startswith("https://"):
-                continue
-            path = Path(src)
-            if not path.is_absolute():
-                path = spec_dir / path
-            if not path.exists():
-                raise FileNotFoundError(f"Image not found: {path}")
-            resolved = path.resolve()
-            staged_path = staged_media.get(resolved)
-            if staged_path is None:
-                media_name = packaged_media_name(path, used_names)
-                staged_path = media_dir / media_name
-                shutil.copy2(path, staged_path)
-                media_files.append(staged_path)
-                staged_media[resolved] = staged_path
-            media_name = staged_path.name
-            back = rewrite_image_src(back, image["src"], media_name)
-            back = rewrite_image_src(back, str(path), media_name)
-            back = rewrite_image_src(back, str(resolved), media_name)
-            back = rewrite_image_src(back, path.name, media_name)
         if has_tier2(back):
             tags.append("tier2")
         deck.add_note(genanki.Note(model=model, fields=[front, back], tags=tags))
 
-    pkg = genanki.Package(deck, media_files=media_files)
+    pkg = genanki.Package(deck)
     cache_path.unlink(missing_ok=True)
     output_file.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        pkg.write_to_file(str(output_file))
-        cache_path.write_text(
-            json.dumps({"signature": signature, "summary": summary}, indent=2),
-            encoding="utf-8",
-        )
-    finally:
-        shutil.rmtree(media_dir, ignore_errors=True)
+    pkg.write_to_file(str(output_file))
+    cache_path.write_text(
+        json.dumps({"signature": signature, "summary": summary}, indent=2),
+        encoding="utf-8",
+    )
     return output_file, summary, False
 
 
@@ -882,7 +753,6 @@ def main() -> int:
     output_path, summary, cached = build_deck(spec, spec_path.parent, force=args.force)
     print(f"{'Reused' if cached else 'Wrote'} {output_path}")
     print(f"Cards: {summary['cards']}")
-    print(f"Cards with images: {summary['cards_with_images']}")
     print(f"Cards with tier-2 highlights: {summary['cards_with_tier2']}")
     print(f"Cards with tier-2 highlights in both paragraphs: {summary['cards_with_tier2_in_both_paragraphs']}")
     print(

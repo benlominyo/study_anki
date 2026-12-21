@@ -46,9 +46,7 @@ python anki_deck_builder.py \
   --output build/deck.apkg
 ```
 
-The builder resolves relative image paths from the specification directory and
-packages referenced local images into the `.apkg`. Text-only cards require no
-media directory. The output is a standard Anki package; generated `.apkg`
+The output is a standard Anki package; generated `.apkg`
 files and build-cache files are not source files and should remain untracked.
 
 ## Core contract
@@ -62,7 +60,7 @@ success-shaped package containing a malformed card. Each card must have:
 - exactly two meaningful explanatory `<p>` paragraphs in the authored back;
 - exactly one Recall hook using blue, red, purple, or navy;
 - exactly one non-empty, actionable NB footer inferred from the card's concept;
-- preserved tags, valid HTML, images, equations, and Tier-2 styling.
+- preserved tags, valid HTML, equations, and Tier-2 styling.
 
 Tier-2 authoring is mandatory for every card. Write exactly two back paragraphs, each with 2–3 complete sentences. The visible prose must total 400–550 characters per card (200–275 visible characters per paragraph; raw HTML is typically 500–830 characters). Paragraph 1 explains the core what/how; paragraph 2 adds a real consequence, assumption, caveat, interpretation, or mechanism, never a one-line restatement.
 
@@ -130,7 +128,7 @@ python -m unittest discover -s . -p 'test_*.py' -v
 
 The required top-level fields are `deck_name` and `cards`. Optional fields
 include `model_name`, `deck_id`, `model_id`, `output_file`, and `css`.
-Each card uses `front`, `back`, optional `tags`, optional `images`, and
+Each card uses `front`, `back`, optional `tags`, and
 metadata objects named `recall_hook` and `nb` when the corresponding block is
 not already present in the back. See
 [`DECK_SPEC_TEMPLATE.md`](DECK_SPEC_TEMPLATE.md) for the authoring contract
