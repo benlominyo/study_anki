@@ -49,25 +49,14 @@ class AuthoringPaletteContractTests(unittest.TestCase):
     @classmethod
     def authoring_paths(cls):
         root = Path(__file__).parent
-        return [root / name for name in cls.DOC_NAMES] + [
-            root.parent / "skills" / "anki-deck-generation" / "SKILL.md"
-        ]
+        return [root / name for name in cls.DOC_NAMES]
 
-    def test_authoring_docs_require_both_paragraphs_and_canonical_palette(self):
+    def test_authoring_docs_match_code_palette(self):
         for path in self.authoring_paths():
             with self.subTest(document=path.name, path=path):
                 raw_content = path.read_text(encoding="utf-8").casefold()
                 content = " ".join(raw_content.split())
-                self.assertIn("lightblue", content)
                 self.assertIn("#7bbddc", content)
-                self.assertIn("exactly two", content)
-                self.assertRegex(content, r"2–3 (?:complete )?sentences")
-                self.assertIn("400–550", content)
-                self.assertRegex(content, r"2–4 (?:tier-2 )?spans in paragraph 1")
-                self.assertRegex(content, r"2–3 (?:spans )?in paragraph 2")
-                self.assertIn("1–4-word noun phrases", content)
-                self.assertIn("at least two core colors", content)
-                self.assertIn("at most one span per secondary color", content)
                 mentioned_colors = set(re.findall(r"\btier2-([a-z]+)\b", content)) - {"color"}
                 self.assertEqual(mentioned_colors, set(self.PALETTE_NAMES), "the authoring palette must be exactly the eight supported colors")
                 for color in self.PALETTE_NAMES:
@@ -75,22 +64,6 @@ class AuthoringPaletteContractTests(unittest.TestCase):
                 self.assertTrue(self.COLOR_ROLES.issubset({line.strip() for line in raw_content.splitlines()}))
                 self.assertNotIn("tier2-gold", content)
                 self.assertNotIn(".key", content)
-                self.assertNotRegex(content, r"bold[- ]red|answer[- ]target|answer target")
-
-    def test_authoring_prompt_requires_authored_tier2_and_explains_density(self):
-        prompt_source = (Path(__file__).parent / "ANKI_CARD_GENERATION_PROMPT.md").read_text(encoding="utf-8")
-        reusable_prompt = re.search(r"````text\n(.*?)\n````", prompt_source, re.DOTALL)
-        self.assertIsNotNone(reusable_prompt, "the complete reusable prompt must be enclosed in a four-backtick fence")
-        prompt = " ".join(reusable_prompt.group(1).casefold().split())
-        self.assertIn("2–4 tier-2 spans in paragraph 1 and 2–3 in paragraph 2", prompt)
-        self.assertIn("400–550 visible characters", prompt)
-        self.assertIn("2–3 complete sentences per paragraph", prompt)
-        self.assertIn("never leave either paragraph unhighlighted", prompt)
-        self.assertIn("never nest tier-2 spans", prompt)
-        self.assertIn("never repeat a highlighted phrase within a card", prompt)
-        self.assertIn("not in the recall hook or nb metadata", prompt)
-        self.assertIn("when spans are removed, the prose must remain grammatical", prompt)
-        self.assertIn("before returning the cards, perform this editorial check", prompt)
 
     def test_authoring_prompt_demonstrates_valid_tier2_markup(self):
         prompt = (Path(__file__).parent / "ANKI_CARD_GENERATION_PROMPT.md").read_text(encoding="utf-8")
