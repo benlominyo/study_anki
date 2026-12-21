@@ -13,7 +13,6 @@ import genanki
 
 from deck_spec_helpers import (
     SPAN_OPEN_TAG_PATTERN,
-    memory_anchor,
     span_class_attribute,
     TIER2_PALETTE,
 )
@@ -141,12 +140,6 @@ def tier2_colors_by_paragraph(back: str) -> tuple[list[str], list[str]]:
     while len(paragraph_colors) < 2:
         paragraph_colors.append([])
     return paragraph_colors[0], paragraph_colors[1]
-
-
-def tier2_paragraph_counts(back: str) -> tuple[int, int]:
-    """Count authored tier-2 spans in the two explanatory paragraphs."""
-    paragraph_colors = tier2_colors_by_paragraph(back)
-    return len(paragraph_colors[0]), len(paragraph_colors[1])
 
 
 class CardValidationError(ValueError):
@@ -396,8 +389,6 @@ def normalize_tier2_markup(back: str, deck_name: str, card_index: int) -> str:
         if not has_tier2_marker:
             continue
 
-        # Existing saved specifications use this spelling for #7bbddc.
-        classes = ["tier2-lightblue" if token == "tier2-gold" else token for token in classes]
         palette_classes = [token for token in classes if token.startswith("tier2-")]
         if len(palette_classes) != 1 or classes.count("tier2") != 1:
             raise _card_error(deck_name, card_index, "Tier-2 span must include exactly one supported color class")
