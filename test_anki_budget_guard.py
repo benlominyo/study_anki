@@ -1,6 +1,7 @@
 import genanki
 import json
 import io
+import os
 import re
 import sys
 import tempfile
@@ -448,6 +449,26 @@ class BudgetGuardTests(unittest.TestCase):
             _, _, cached = build_deck(alpha, spec_dir)
             self.assertFalse(cached)
             self.assertTrue(zipfile.is_zipfile(spec_dir / "deck.apkg"))
+
+    def test_relative_output_is_resolved_from_current_folder(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            run = root / "run"
+            cwd = root / "cwd"
+            run.mkdir()
+            cwd.mkdir()
+            spec_path = run / "deck_spec.json"
+            spec_path.write_text(json.dumps({"deck_name": "Out Deck", "cards": [self.card()]}), encoding="utf-8")
+            previous = os.getcwd()
+            os.chdir(cwd)
+            try:
+                argv = ["anki_deck_builder.py", "--spec", str(spec_path), "--output", "build/deck.apkg"]
+                with mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(), 0)
+            finally:
+                os.chdir(previous)
+            self.assertTrue((cwd / "build" / "deck.apkg").exists())
+            self.assertFalse((run / "build").exists())
 
 
 class Tier2DensityContractTests(unittest.TestCase):
