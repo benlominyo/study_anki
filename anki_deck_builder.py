@@ -736,7 +736,7 @@ def main() -> int:
     if args.check:
         inspect_spec(spec, spec_path.parent)
         if should_skip_creation(spec, spec_path.parent, force=args.force):
-            print("Cache hit: deck can be reused. No regeneration needed; billing cost stays at $0.00.")
+            print("Cache hit: deck can be reused. No regeneration needed.")
             return 0
         print("Cache miss: deck rebuild required for current inputs.")
         return 1
