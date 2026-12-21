@@ -24,7 +24,7 @@ from anki_deck_builder import (
     should_skip_creation,
     tier2_colors_by_paragraph,
 )
-from deck_spec_helpers import PALETTE, auto_highlight_key_terms, tier2
+from deck_spec_helpers import TIER2_PALETTE
 
 
 class AuthoringPaletteContractTests(unittest.TestCase):
@@ -148,25 +148,15 @@ class PaletteRenderingTests(unittest.TestCase):
         }
 
     def test_lightblue_palette_value_and_css_are_consistent(self):
-        self.assertEqual(PALETTE["lightblue"], "#7bbddc")
-        self.assertNotIn("gold", PALETTE)
+        self.assertEqual(TIER2_PALETTE["lightblue"]["foreground"], "#7bbddc")
+        self.assertNotIn("gold", TIER2_PALETTE)
         self.assertIn(".tier2-lightblue { background: #eaf2fb; color: #7bbddc; }", DEFAULT_CSS)
         self.assertNotIn(".tier2-gold", DEFAULT_CSS)
 
-    def test_tier2_helper_emits_lightblue_markup(self):
-        self.assertEqual(
-            tier2("retrieval term", "lightblue"),
-            '<span class="tier2 tier2-lightblue">retrieval term</span>',
-        )
-
-    def test_tier2_helper_rejects_unsupported_color(self):
-        with self.assertRaisesRegex(ValueError, "unsupported Tier-2 color"):
-            tier2("retrieval term", "violet")
-
-    def test_normalization_migrates_legacy_class_and_preserves_authored_spans(self):
+    def test_normalization_preserves_authored_spans(self):
         normalized = normalize_card(
             self.card(
-                '<p>First <span class="key tier2 tier2-gold">light-blue phrase</span>.</p>'
+                '<p>First <span class="key tier2 tier2-lightblue">light-blue phrase</span>.</p>'
                 '<p>Second <span class="tier2 tier2-green">related term</span>.</p>'
             ),
             deck_name="Palette Deck",
@@ -210,15 +200,13 @@ class PaletteRenderingTests(unittest.TestCase):
         )
         self.assertIn('data-class="tier2 tier2-violet"', normalized["back"])
 
-    def test_key_term_highlighter_preserves_authored_tier2_color(self):
-        back = (
-            '<p>First <span class="tier2 tier2-green">time series</span>.</p>'
-            "<p>Second paragraph.</p>"
-        )
-        self.assertEqual(
-            auto_highlight_key_terms("Explain time series", back, title="Time Series"),
-            back,
-        )
+    def test_tier2_gold_is_no_longer_accepted(self):
+        with self.assertRaisesRegex(CardValidationError, "unsupported Tier-2 color 'gold'"):
+            normalize_card(
+                self.card('<p>First <span class="tier2 tier2-gold">term</span>.</p><p>Second paragraph.</p>'),
+                deck_name="Palette Deck",
+                card_index=3,
+            )
 
     def test_normalization_rejects_incomplete_tier2_class(self):
         with self.assertRaisesRegex(CardValidationError, "Tier-2 span must include exactly one supported color class"):
