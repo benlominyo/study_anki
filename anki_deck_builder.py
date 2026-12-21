@@ -18,6 +18,7 @@ from deck_spec_helpers import (
 )
 
 
+SPEC_ROOT: Path = Path(__file__).resolve().parent
 BUILD_CACHE_SUFFIX = ".build-cache.json"
 NORMALIZATION_CONTRACT_VERSION = "3"
 RECALL_HOOK_COLORS = {"blue", "red", "purple", "navy"}
@@ -457,20 +458,6 @@ def normalize_card(card: dict[str, Any], *, deck_name: str, card_index: int) -> 
     return normalized
 
 
-def validate_normalized_card(card: dict[str, Any], *, deck_name: str, card_index: int) -> None:
-    paragraph_count = _meaningful_paragraph_count(str(card["back"]))
-    if paragraph_count != 2:
-        raise _card_error(deck_name, card_index, f"normalized back must contain exactly two meaningful <p> paragraphs; found {paragraph_count}")
-    _validate_tier2_contract(str(card["back"]), deck_name, card_index)
-    hooks = _recall_hook_matches(str(card["back"]))
-    if len(hooks) != 1 or _recall_hook_color(hooks[0]) not in RECALL_HOOK_COLORS:
-        raise _card_error(deck_name, card_index, "normalized card must have exactly one approved Recall hook")
-    back = str(card["back"])
-    if _nb_block_count(back) != 1:
-        raise _card_error(deck_name, card_index, "normalized card must have exactly one NB footer")
-    _validate_nb_footer(back, deck_name, card_index)
-
-
 def normalize_concept_text(text: str) -> str:
     text = html.unescape(text)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -478,19 +465,13 @@ def normalize_concept_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
-def workspace_spec_paths(spec_dir: Path) -> list[Path]:
-    workspace_root = spec_dir.parent
-    paths: list[Path] = []
-    for path in workspace_root.rglob("*_spec.json"):
-        if "archive" in path.parts:
-            continue
-        paths.append(path)
-    return paths
+def spec_paths(spec_root: Path) -> list[Path]:
+    return [p for p in spec_root.rglob("*_spec.json") if not {"archive", ".git"} & set(p.parts)]
 
 
-def collect_front_index(spec_dir: Path, current_deck_name: str) -> dict[str, list[str]]:
+def collect_front_index(spec_root: Path, current_deck_name: str) -> dict[str, list[str]]:
     front_index: dict[str, list[str]] = {}
-    for spec_path in workspace_spec_paths(spec_dir):
+    for spec_path in spec_paths(spec_root):
         try:
             candidate = read_spec(spec_path)
         except Exception:
@@ -513,7 +494,7 @@ def collect_front_index(spec_dir: Path, current_deck_name: str) -> dict[str, lis
     return front_index
 
 
-def assert_unique_concepts(spec: dict[str, Any], spec_dir: Path) -> None:
+def assert_unique_concepts(spec: dict[str, Any], spec_root: Path) -> None:
     deck_name = str(spec["deck_name"])
     seen: dict[str, int] = {}
     duplicates_in_spec: set[str] = set()
@@ -531,7 +512,7 @@ def assert_unique_concepts(spec: dict[str, Any], spec_dir: Path) -> None:
             "Split or rewrite the repeated card."
         )
 
-    front_index = collect_front_index(spec_dir, deck_name)
+    front_index = collect_front_index(spec_root, deck_name)
     collisions: list[str] = []
     for entry in spec["cards"]:
         front = normalize_concept_text(str(entry["front"]))
@@ -593,15 +574,17 @@ def cache_path_for(output_file: Path) -> Path:
     return output_file.with_name(f"{output_file.name}{BUILD_CACHE_SUFFIX}")
 
 
-def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
+def check_spec(spec: dict[str, Any], *, spec_root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if "deck_name" not in spec:
         raise KeyError("Missing required field: deck_name")
     if "cards" not in spec:
         raise KeyError("Missing required field: cards")
     if not isinstance(spec["cards"], list):
         raise TypeError("cards must be a list")
+    if not spec["cards"]:
+        raise ValueError(f"Deck {spec['deck_name']!r} has no cards")
 
-    assert_unique_concepts(spec, spec_dir)
+    assert_unique_concepts(spec, spec_root)
 
     cards = spec["cards"]
     total_cards = len(cards)
@@ -612,6 +595,7 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
     tier2_color_spans = {color: 0 for color in TIER2_PALETTE}
     cards_with_key = 0
     card_metrics: list[dict[str, Any]] = []
+    normalized_cards: list[dict[str, Any]] = []
     violations: list[str] = []
 
     for index, entry in enumerate(cards, start=1):
@@ -633,6 +617,7 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
             violations.append(str(exc))
             continue
 
+        normalized_cards.append(normalized)
         metrics = {"card": index, **metrics}
         card_metrics.append(metrics)
         has_key = bool(re.search(r'class="[^"]*\bkey\b', back))
@@ -652,7 +637,7 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
     if violations:
         raise CardValidationError("Card validation failed:\n- " + "\n- ".join(violations))
 
-    return {
+    summary = {
         "cards": total_cards,
         "cards_with_key": cards_with_key,
         "cards_with_tier2": cards_with_tier2,
@@ -662,10 +647,16 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
         **{f"tier2_{color}_spans": count for color, count in tier2_color_spans.items()},
         "card_metrics": card_metrics,
     }
+    return summary, normalized_cards
 
 
-def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> tuple[Path, dict[str, int], bool]:
-    summary = inspect_spec(spec, spec_dir)
+def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
+    summary, _ = check_spec(spec, spec_root=spec_root)
+    return summary
+
+
+def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False, spec_root: Path) -> tuple[Path, dict[str, int], bool]:
+    summary, normalized_cards = check_spec(spec, spec_root=spec_root)
     signature = build_signature(spec)
 
     deck_name = str(spec["deck_name"])
@@ -698,12 +689,10 @@ def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> 
 
     deck = genanki.Deck(deck_id, deck_name)
 
-    for index, entry in enumerate(spec["cards"], start=1):
-        normalized = normalize_card(entry, deck_name=deck_name, card_index=index)
+    for normalized in normalized_cards:
         front = str(normalized["front"])
         tags = [str(tag) for tag in normalized.get("tags", [])]
         back = str(normalized["back"])
-        validate_normalized_card(normalized, deck_name=deck_name, card_index=index)
         if has_tier2(back):
             tags.append("tier2")
         deck.add_note(genanki.Note(model=model, fields=[front, back], tags=tags))
@@ -734,14 +723,14 @@ def main() -> int:
         spec["output_file"] = str(Path(args.output).resolve())
 
     if args.check:
-        inspect_spec(spec, spec_path.parent)
+        inspect_spec(spec, spec_root=SPEC_ROOT)
         if should_skip_creation(spec, spec_path.parent, force=args.force):
             print("Cache hit: deck can be reused. No regeneration needed.")
             return 0
         print("Cache miss: deck rebuild required for current inputs.")
         return 1
 
-    output_path, summary, cached = build_deck(spec, spec_path.parent, force=args.force)
+    output_path, summary, cached = build_deck(spec, spec_path.parent, force=args.force, spec_root=SPEC_ROOT)
     print(f"{'Reused' if cached else 'Wrote'} {output_path}")
     print(f"Cards: {summary['cards']}")
     print(f"Cards with tier-2 highlights: {summary['cards_with_tier2']}")

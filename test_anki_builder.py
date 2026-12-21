@@ -18,6 +18,7 @@ from anki_deck_builder import (
     build_deck,
     build_signature,
     cache_path_for,
+    check_spec,
     inspect_spec,
     main,
     normalize_card,
@@ -206,7 +207,7 @@ class PaletteInspectionTests(unittest.TestCase):
             ],
         }
         with tempfile.TemporaryDirectory() as tmpdir:
-            return inspect_spec(spec, Path(tmpdir))
+            return inspect_spec(spec, spec_root=Path(tmpdir))
 
     def test_inspection_counts_only_authored_spans_in_the_two_paragraphs(self):
         summary = self.inspect(Tier2DensityContractTests.VALID_BACK)
@@ -274,7 +275,7 @@ class BudgetGuardTests(unittest.TestCase):
                 self.card(front="What is β₀ in the model?"),
                 self.card(front="What is β₁ in the model?"),
             ]}
-            summary = inspect_spec(spec, Path(tmpdir))
+            summary = inspect_spec(spec, spec_root=Path(tmpdir))
         self.assertEqual(summary["cards"], 2)
 
     def test_normalization_adds_recall_hook_and_nb_footer(self):
@@ -286,7 +287,7 @@ class BudgetGuardTests(unittest.TestCase):
                 "output_file": "normalized_mini_deck.apkg",
             }
 
-            output_path, summary, cached = build_deck(spec, spec_dir)
+            output_path, summary, cached = build_deck(spec, spec_dir, spec_root=spec_dir)
 
             self.assertTrue(output_path.exists())
             self.assertFalse(cached)
@@ -295,23 +296,27 @@ class BudgetGuardTests(unittest.TestCase):
     def test_normalization_rejects_missing_paragraph(self):
         with self.assertRaisesRegex(CardValidationError, "exactly two meaningful"):
             with tempfile.TemporaryDirectory() as tmpdir:
+                spec_dir = Path(tmpdir)
                 build_deck(
                     {
                         "deck_name": "Invalid Mini Deck",
                         "cards": [self.card(back="<p>Only one paragraph.</p>")],
                     },
-                    Path(tmpdir),
+                    spec_dir,
+                    spec_root=spec_dir,
                 )
 
     def test_normalization_rejects_unsupported_recall_color(self):
         with self.assertRaisesRegex(CardValidationError, "unsupported Recall hook color"):
             with tempfile.TemporaryDirectory() as tmpdir:
+                spec_dir = Path(tmpdir)
                 build_deck(
                     {
                         "deck_name": "Invalid Color Deck",
                         "cards": [self.card(recall_hook={"color": "lightblue", "text": "Invalid recall color."})],
                     },
-                    Path(tmpdir),
+                    spec_dir,
+                    spec_root=spec_dir,
                 )
 
     def test_not_applicable_nb_mode_is_rejected(self):
@@ -381,7 +386,7 @@ class BudgetGuardTests(unittest.TestCase):
                 "output_file": "tagged_mini_deck.apkg",
             }
 
-            output_path, summary, cached = build_deck(spec, spec_dir)
+            output_path, summary, cached = build_deck(spec, spec_dir, spec_root=spec_dir)
 
             self.assertTrue(output_path.exists())
             self.assertFalse(cached)
@@ -398,7 +403,7 @@ class BudgetGuardTests(unittest.TestCase):
             spec_dir = Path(tmpdir)
             alpha = {"deck_name": "Stale Deck", "cards": [self.card(front="Alpha question?")], "output_file": "deck.apkg"}
             beta = {"deck_name": "Stale Deck", "cards": [self.card(front="Beta question?")], "output_file": "deck.apkg"}
-            build_deck(alpha, spec_dir)
+            build_deck(alpha, spec_dir, spec_root=spec_dir)
 
             def partial_then_fail(package, path, *args, **kwargs):
                 Path(path).write_bytes(b"PK partial")
@@ -406,9 +411,9 @@ class BudgetGuardTests(unittest.TestCase):
 
             with mock.patch.object(genanki.Package, "write_to_file", partial_then_fail):
                 with self.assertRaises(OSError):
-                    build_deck(beta, spec_dir)
+                    build_deck(beta, spec_dir, spec_root=spec_dir)
 
-            _, _, cached = build_deck(alpha, spec_dir)
+            _, _, cached = build_deck(alpha, spec_dir, spec_root=spec_dir)
             self.assertFalse(cached)
             self.assertTrue(zipfile.is_zipfile(spec_dir / "deck.apkg"))
 
@@ -416,6 +421,13 @@ class BudgetGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             with self.assertRaisesRegex(ValueError, "has no cards"):
                 inspect_spec({"deck_name": "Empty Deck", "cards": []}, spec_root=Path(tmpdir))
+
+    def test_check_spec_returns_normalized_cards(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            spec = {"deck_name": "Checked Deck", "cards": [self.card()]}
+            summary, cards = check_spec(spec, spec_root=Path(tmpdir))
+        self.assertEqual(summary["cards"], 1)
+        self.assertIn('class="callout navy"', cards[0]["back"])
 
     def test_relative_output_is_resolved_from_current_folder(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -430,7 +442,7 @@ class BudgetGuardTests(unittest.TestCase):
             os.chdir(cwd)
             try:
                 argv = ["anki_deck_builder.py", "--spec", str(spec_path), "--output", "build/deck.apkg"]
-                with mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+                with mock.patch.object(sys, "argv", argv), mock.patch.object(anki_deck_builder, "SPEC_ROOT", run), redirect_stdout(io.StringIO()):
                     self.assertEqual(main(), 0)
             finally:
                 os.chdir(previous)
@@ -483,12 +495,12 @@ class Tier2DensityContractTests(unittest.TestCase):
         }
 
     @classmethod
-    def inspect(cls, back=None, *, spec_dir=None):
+    def inspect(cls, back=None, *, spec_root=None):
         spec = {"deck_name": "Density Test Deck", "cards": [cls.card(back)]}
-        if spec_dir is None:
+        if spec_root is None:
             with tempfile.TemporaryDirectory() as tmpdir:
-                return inspect_spec(spec, Path(tmpdir))
-        return inspect_spec(spec, Path(spec_dir))
+                return inspect_spec(spec, spec_root=Path(tmpdir))
+        return inspect_spec(spec, spec_root=Path(spec_root))
 
     def test_valid_card_reports_visible_length_paragraph_counts_and_color_counts(self):
         summary = self.inspect()
@@ -610,8 +622,9 @@ class Tier2DensityContractTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.object(sys, "argv", ["anki_deck_builder.py", "--spec", str(spec_path), "--check"]):
-                with self.assertRaisesRegex(CardValidationError, "back must contain exactly two meaningful"):
-                    main()
+                with mock.patch.object(anki_deck_builder, "SPEC_ROOT", spec_dir):
+                    with self.assertRaisesRegex(CardValidationError, "back must contain exactly two meaningful"):
+                        main()
 
     def test_cli_reports_visible_length_paragraph_counts_and_each_color(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -621,8 +634,9 @@ class Tier2DensityContractTests(unittest.TestCase):
             spec_path.write_text(json.dumps(spec), encoding="utf-8")
             stdout = io.StringIO()
             with mock.patch.object(sys, "argv", ["anki_deck_builder.py", "--spec", str(spec_path)]):
-                with redirect_stdout(stdout):
-                    self.assertEqual(main(), 0)
+                with mock.patch.object(anki_deck_builder, "SPEC_ROOT", spec_dir):
+                    with redirect_stdout(stdout):
+                        self.assertEqual(main(), 0)
             report = stdout.getvalue()
             self.assertIn("Card 1: visible 492 chars; P1 3 spans; P2 2 spans", report)
             self.assertIn("colors: blue 1, red 0, green 1, lightblue 1, pink 0, orange 1, purple 1, teal 0", report)
@@ -637,7 +651,7 @@ class Tier2DensityContractTests(unittest.TestCase):
                 "output_file": str(output_path),
             }
 
-            output_path, summary, cached = build_deck(spec, spec_dir)
+            output_path, summary, cached = build_deck(spec, spec_dir, spec_root=spec_dir)
             self.assertFalse(cached)
             self.assertTrue(output_path.exists())
             self.assertTrue(should_skip_creation(spec, spec_dir))
@@ -652,7 +666,7 @@ class Tier2DensityContractTests(unittest.TestCase):
                 "output_file": str(output_path),
             }
 
-            build_deck(spec, spec_dir)
+            build_deck(spec, spec_dir, spec_root=spec_dir)
             self.assertFalse(should_skip_creation(spec, spec_dir, force=True))
 
     def test_rejects_cross_deck_duplicate_concepts(self):
@@ -688,7 +702,7 @@ class Tier2DensityContractTests(unittest.TestCase):
             }
 
             with self.assertRaises(ValueError):
-                build_deck(primary_spec, primary_dir)
+                build_deck(primary_spec, primary_dir, spec_root=root)
 
     def test_inspect_reports_violations_across_multiple_cards(self):
         short = (
@@ -703,9 +717,9 @@ class Tier2DensityContractTests(unittest.TestCase):
         bad_front["front"] = ""
 
         spec = {"deck_name": "Aggregated Violations Deck", "cards": [bad_hook, bad_front]}
-        with tempfile.TemporaryDirectory() as spec_dir:
+        with tempfile.TemporaryDirectory() as tmpdir:
             with self.assertRaises(CardValidationError) as raised:
-                inspect_spec(spec, Path(spec_dir))
+                inspect_spec(spec, spec_root=Path(tmpdir))
 
         report = str(raised.exception)
         self.assertIn("Card validation failed:", report)

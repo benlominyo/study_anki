@@ -46,6 +46,8 @@ python anki_deck_builder.py \
   --output build/deck.apkg
 ```
 
+A relative `--output` path resolves from the folder where you run the command.
+
 The output is a standard Anki package; generated `.apkg`
 files and build-cache files are not source files and should remain untracked.
 
@@ -140,6 +142,10 @@ the OpenClaw generation instructions.
 Copilot may author or revise `deck_spec.json` using the source material and the local authoring contracts. OpenClaw should then receive the spec path, run the canonical builder directly for a new deck, and report the validation failures or package note count. Use `--check` afterward to verify cache reuse.
 
 The builder validates structure and format, but it does not verify source faithfulness or pedagogical quality. Do not ask it to silently rewrite card meaning.
+
+## Private material
+
+Course notes (`content/`) and deck specs and build outputs (`anki_runs/`, `outputs/`) are private study material. Git ignores these folders by rule. Do not add them to git or to any public host.
 
 ## License
 
