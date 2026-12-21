@@ -28,6 +28,8 @@ NB_NOT_APPLICABLE_TEXT = "Not applicable — this concept has no direct computat
 TIER2_CORE_COLORS = {"blue", "purple", "orange", "green"}
 TIER2_SECONDARY_COLORS = {"teal", "red", "pink", "lightblue"}
 
+_UNSAFE_HTML_PATTERN = re.compile(r"<\s*(script|iframe|object|embed)\b|<[^>]*\son\w+\s*=|javascript:", re.IGNORECASE)
+
 _TIER2_CSS = "\n".join(
     f".tier2-{color} {{ background: {values['background']}; color: {values['foreground']}; }}"
     for color, values in TIER2_PALETTE.items()
@@ -477,6 +479,11 @@ def normalize_tier2_markup(back: str, deck_name: str, card_index: int) -> str:
     return back
 
 
+def _reject_unsafe_html(back: str, deck_name: str, card_index: int) -> None:
+    if _UNSAFE_HTML_PATTERN.search(back):
+        raise _card_error(deck_name, card_index, "unsafe HTML: script, iframe, object, embed, event-handler attributes and javascript: links are not allowed")
+
+
 def normalize_card(card: dict[str, Any], *, deck_name: str, card_index: int) -> dict[str, Any]:
     if not isinstance(card, dict):
         raise _card_error(deck_name, card_index, "card must be an object")
@@ -488,6 +495,7 @@ def normalize_card(card: dict[str, Any], *, deck_name: str, card_index: int) -> 
     normalized = dict(card)
     front = str(card["front"]).strip()
     back = normalize_tier2_markup(str(card["back"]), deck_name, card_index)
+    _reject_unsafe_html(back, deck_name, card_index)
     if not front:
         raise _card_error(deck_name, card_index, "front must be non-empty")
     paragraph_count = _meaningful_paragraph_count(back)

@@ -470,6 +470,18 @@ class BudgetGuardTests(unittest.TestCase):
             self.assertTrue((cwd / "build" / "deck.apkg").exists())
             self.assertFalse((run / "build").exists())
 
+    def test_unsafe_markup_is_rejected(self):
+        valid = Tier2DensityContractTests.VALID_BACK
+        unsafe_backs = (
+            valid.replace("one individual.</p>", '<b onclick="alert(1)">one</b> individual.</p>'),
+            valid + "<script>alert(1)</script>",
+            valid.replace("one individual.</p>", '<a href="javascript:alert(1)">link</a></p>'),
+        )
+        for back in unsafe_backs:
+            with self.subTest(tail=back[-40:]):
+                with self.assertRaisesRegex(CardValidationError, "unsafe HTML"):
+                    normalize_card(self.card(back=back), deck_name="Unsafe Deck", card_index=1)
+
 
 class Tier2DensityContractTests(unittest.TestCase):
     VALID_BACK = (
