@@ -1,8 +1,13 @@
-study_anki
 __pycache__/
 *.py[cod]
+.DS_Store
 *.apkg
 *.apkg.build-cache.json
-.DS_Store
-*.json
-*.md
+
+# Private: course notes, deck specs, generated decks. Never commit.
+anki_runs/
+content/
+outputs/
+
+# Planning docs and specs stay on this machine.
+/docs/

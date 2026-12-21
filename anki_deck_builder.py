@@ -253,7 +253,7 @@ def _sentence_count(text: str) -> int:
 class _Tier2Parser(HTMLParser):
     """Collect Tier-2 spans with their text, containing paragraph, and nesting state."""
 
-    def __init__(self) -> None:
+    def __init__ (self) -> None:
         super().__init__(convert_charrefs=True)
         self.paragraph_index = -1
         self.paragraph_count = 0
@@ -305,30 +305,31 @@ class _Tier2Parser(HTMLParser):
 
 
 def _validate_tier2_contract(back: str, deck_name: str, card_index: int) -> dict[str, Any]:
+    violations: list[str] = []
     paragraphs = _meaningful_paragraphs(back)
     if len(paragraphs) != 2:
-        raise _card_error(deck_name, card_index, f"back must contain exactly two meaningful <p> paragraphs; found {len(paragraphs)}")
+        violations.append(f"back must contain exactly two meaningful <p> paragraphs; found {len(paragraphs)}")
 
     parser = _Tier2Parser()
     parser.feed(back)
     parser.close()
     if parser.paragraph_count != 2:
-        raise _card_error(deck_name, card_index, f"back must contain exactly two <p> paragraphs; found {parser.paragraph_count}")
+        violations.append(f"back must contain exactly two <p> paragraphs; found {parser.paragraph_count}")
     if parser.nested:
-        raise _card_error(deck_name, card_index, "Tier-2 spans must not be nested")
+        violations.append("Tier-2 spans must not be nested")
     if parser.key_markup:
-        raise _card_error(deck_name, card_index, "key markup is not permitted")
+        violations.append("key markup is not permitted")
     if any(span["is_tier2"] for span in parser.span_stack):
-        raise _card_error(deck_name, card_index, "Tier-2 span is missing a closing tag")
+        violations.append("Tier-2 span is missing a closing tag")
 
     tier2_spans = parser.spans
     if any(not span["in_paragraph"] or span["paragraph"] not in (0, 1) for span in tier2_spans):
-        raise _card_error(deck_name, card_index, "Tier-2 spans must appear only in the two answer paragraphs")
+        violations.append("Tier-2 spans must appear only in the two answer paragraphs")
     counts = [sum(span["paragraph"] == paragraph for span in tier2_spans) for paragraph in (0, 1)]
     if not 2 <= counts[0] <= 4:
-        raise _card_error(deck_name, card_index, "paragraph 1 must contain 2–4 Tier-2 spans")
+        violations.append("paragraph 1 must contain 2–4 Tier-2 spans")
     if not 2 <= counts[1] <= 3:
-        raise _card_error(deck_name, card_index, "paragraph 2 must contain 2–3 Tier-2 spans")
+        violations.append("paragraph 2 must contain 2–3 Tier-2 spans")
 
     phrases: set[str] = set()
     colors: dict[str, int] = {color: 0 for color in TIER2_PALETTE}
@@ -336,35 +337,40 @@ def _validate_tier2_contract(back: str, deck_name: str, card_index: int) -> dict
         phrase = span["text"]
         words = phrase.split()
         if not 1 <= len(words) <= 4:
-            raise _card_error(deck_name, card_index, "Tier-2 span must contain 1–4 words")
+            violations.append("Tier-2 span must contain 1–4 words")
         normalized_phrase = re.sub(r"\s+", " ", phrase).casefold()
         if normalized_phrase in phrases:
-            raise _card_error(deck_name, card_index, "Tier-2 phrase is repeated within the card")
+            violations.append("Tier-2 phrase is repeated within the card")
         phrases.add(normalized_phrase)
         palette_classes = [item.removeprefix("tier2-") for item in span["classes"] if item.startswith("tier2-")]
         if len(palette_classes) != 1 or span["classes"].count("tier2") != 1:
-            raise _card_error(deck_name, card_index, "Tier-2 span must include exactly one supported color class")
-        color = palette_classes[0]
+            violations.append("Tier-2 span must include exactly one supported color class")
+        color = palette_classes[0] if len(palette_classes) == 1 else ""
         if color not in colors:
-            raise _card_error(deck_name, card_index, f"unsupported Tier-2 color {color!r}")
-        colors[color] += 1
-        if color in TIER2_SECONDARY_COLORS and colors[color] > 1:
-            raise _card_error(deck_name, card_index, f"secondary Tier-2 color '{color}' may appear at most once")
+            violations.append(f"unsupported Tier-2 color {color!r}")
+        else:
+            colors[color] += 1
+            if color in TIER2_SECONDARY_COLORS and colors[color] > 1:
+                violations.append(f"secondary Tier-2 color '{color}' may appear at most once")
 
     if len(TIER2_CORE_COLORS.intersection(color for color, count in colors.items() if count)) < 2:
-        raise _card_error(deck_name, card_index, "each card must use at least two core Tier-2 colors")
+        violations.append("each card must use at least two core Tier-2 colors")
 
     visible_paragraphs = [_visible_text(paragraph) for paragraph in paragraphs]
     visible_chars = len(" ".join(visible_paragraphs))
     if not 400 <= visible_chars <= 550:
-        raise _card_error(deck_name, card_index, f"visible prose must be 400–550 characters; found {visible_chars}")
+        violations.append(f"visible prose must be 400–550 characters; found {visible_chars}")
     for index, text in enumerate(visible_paragraphs, start=1):
         paragraph_chars = len(text)
         if not 200 <= paragraph_chars <= 275:
-            raise _card_error(deck_name, card_index, f"paragraph {index} visible prose must be 200–275 characters; found {paragraph_chars}")
+            violations.append(f"paragraph {index} visible prose must be 200–275 characters; found {paragraph_chars}")
         sentences = _sentence_count(text)
         if not 2 <= sentences <= 3:
-            raise _card_error(deck_name, card_index, f"paragraph {index} must contain 2–3 sentences; found {sentences}")
+            violations.append(f"paragraph {index} must contain 2–3 sentences; found {sentences}")
+
+    if violations:
+        unique = list(dict.fromkeys(violations))
+        raise _card_error(deck_name, card_index, "; ".join(unique))
 
     return {"visible_chars": visible_chars, "p1_spans": counts[0], "p2_spans": counts[1], "colors": colors}
 
@@ -686,18 +692,27 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
     cards_with_key = 0
     card_metrics: list[dict[str, Any]] = []
     distinct_images: set[str] = set()
+    violations: list[str] = []
 
     for index, entry in enumerate(cards, start=1):
         if not isinstance(entry, dict):
-            raise TypeError(f"Card {index} must be an object")
+            violations.append(f"Card {index} must be an object")
+            continue
         if "front" not in entry:
-            raise KeyError(f"Card {index} is missing front")
+            violations.append(f"Card {index} is missing front")
+            continue
         if "back" not in entry:
-            raise KeyError(f"Card {index} is missing back")
+            violations.append(f"Card {index} is missing back")
+            continue
 
-        normalized = normalize_card(entry, deck_name=str(spec["deck_name"]), card_index=index)
-        back = str(normalized["back"])
-        metrics = _validate_tier2_contract(back, str(spec["deck_name"]), index)
+        try:
+            normalized = normalize_card(entry, deck_name=str(spec["deck_name"]), card_index=index)
+            back = str(normalized["back"])
+            metrics = _validate_tier2_contract(back, str(spec["deck_name"]), index)
+        except CardValidationError as exc:
+            violations.append(str(exc))
+            continue
+
         metrics = {"card": index, **metrics}
         card_metrics.append(metrics)
         has_key = bool(re.search(r'class="[^"]*\bkey\b', back))
@@ -722,15 +737,18 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
             distinct_images.add(src)
             if src.startswith("http://") or src.startswith("https://"):
                 if not any(host in src for host in ("upload.wikimedia.org", "nih.gov", "cdc.gov")):
-                    raise ValueError(f"Unsupported remote image host: {src}")
+                    violations.append(f"Deck {spec['deck_name']!r}, card {index}: Unsupported remote image host: {src}")
                 if "transparent" in src.lower():
-                    raise ValueError(f"Transparent image URL not allowed: {src}")
+                    violations.append(f"Deck {spec['deck_name']!r}, card {index}: Transparent image URL not allowed: {src}")
                 continue
             path = Path(src)
             if not path.is_absolute():
                 path = spec_dir / path
             if not path.exists():
                 raise FileNotFoundError(f"Image not found: {path}")
+
+    if violations:
+        raise CardValidationError("Card validation failed:\n- " + "\n- ".join(violations))
 
     return {
         "cards": total_cards,

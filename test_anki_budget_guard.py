@@ -646,6 +646,30 @@ class Tier2DensityContractTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_deck(primary_spec, primary_dir)
 
+    def test_inspect_reports_violations_across_multiple_cards(self):
+        short = (
+            '<p>Short <span class="tier2 tier2-blue">first paragraph</span>. '
+            '<span class="tier2 tier2-purple">Second sentence</span>.</p>'
+            '<p>Also short <span class="tier2 tier2-orange">second paragraph</span>. '
+            '<span class="tier2 tier2-green">Final sentence</span>.</p>'
+        )
+        bad_hook = dict(self.card(short))
+        bad_hook["recall_hook"] = {"color": "green", "text": "Unsupported hook color."}
+        bad_front = dict(self.card(short))
+        bad_front["front"] = ""
+
+        spec = {"deck_name": "Aggregated Violations Deck", "cards": [bad_hook, bad_front]}
+        with tempfile.TemporaryDirectory() as spec_dir:
+            with self.assertRaises(CardValidationError) as raised:
+                inspect_spec(spec, Path(spec_dir))
+
+        report = str(raised.exception)
+        self.assertIn("Card validation failed:", report)
+        self.assertIn("card 1", report.lower())
+        self.assertIn("card 2", report.lower())
+        self.assertIn("front must be non-empty", report)
+        self.assertIn("unsupported Recall hook color", report)
+
 
 if __name__ == "__main__":
     unittest.main()
