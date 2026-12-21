@@ -482,6 +482,15 @@ class BudgetGuardTests(unittest.TestCase):
                 with self.assertRaisesRegex(CardValidationError, "unsafe HTML"):
                     normalize_card(self.card(back=back), deck_name="Unsafe Deck", card_index=1)
 
+    def test_images_field_is_rejected(self):
+        with self.assertRaisesRegex(CardValidationError, "images are not supported"):
+            normalize_card(self.card(images=["figure.png"]), deck_name="Img Deck", card_index=1)
+
+    def test_img_tag_is_rejected(self):
+        back = Tier2DensityContractTests.VALID_BACK + '<img src="figure.png">'
+        with self.assertRaisesRegex(CardValidationError, "images are not supported"):
+            normalize_card(self.card(back=back), deck_name="Img Deck", card_index=1)
+
 
 class Tier2DensityContractTests(unittest.TestCase):
     VALID_BACK = (
@@ -630,7 +639,7 @@ class Tier2DensityContractTests(unittest.TestCase):
             output = spec_dir / "deck.apkg"
             output.write_text("cached", encoding="utf-8")
             cache_path_for(output).write_text(
-                json.dumps({"signature": build_signature(spec, spec_dir)}),
+                json.dumps({"signature": build_signature(spec)}),
                 encoding="utf-8",
             )
             with mock.patch.object(sys, "argv", ["anki_deck_builder.py", "--spec", str(spec_path), "--check"]):
