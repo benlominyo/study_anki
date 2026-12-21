@@ -94,3 +94,14 @@ The canonical builder is the handoff point. Do not bypass it, and do not present
 ## Recovery
 
 When resuming work, read the current source files and any persisted run artifacts before continuing. Do not rely on memory of an older workflow if it conflicts with the local contract.
+
+## Copilot/OpenClaw handoff
+
+For token efficiency, separate content authoring from local build/export:
+
+1. Copilot drafts and revises `deck_spec.json` in the `study_anki` checkout using the chapter source plus `ANKI_CARD_GENERATION_PROMPT.md` and `DECK_SPEC_TEMPLATE.md`.
+2. OpenClaw receives the spec path and runs the canonical builder; the builder validates structure, card format, metadata, and per-card metrics, then exports the `.apkg`.
+3. OpenClaw reports every failed check and the exported package's note count. It does not silently rewrite card meaning or substitute an unsupported claim.
+4. Use a direct builder run for a new deck. Use `--check` afterward to confirm whether the cached package is reusable.
+
+The structural builder is not a source-faithfulness or pedagogical-quality validator. The authoring agent must keep the chapter source and strict authoring contract in scope and must verify that claims remain supported by the source.

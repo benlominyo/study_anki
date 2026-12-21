@@ -83,6 +83,8 @@ outside those paragraphs.
 
 Tier-2 authoring is mandatory for every card. Write exactly two back paragraphs. Use 2–3 complete sentences per paragraph. The visible prose must total 400–550 visible characters per card (200–275 visible characters per paragraph; raw HTML is typically 500–830 characters). Paragraph 1 explains the core what/how; paragraph 2 adds a real consequence, assumption, caveat, interpretation, or mechanism, never a one-line restatement.
 
+Before writing the first card, plan a structural preflight. Every card must contain exactly two `<p>` elements, 2–4 authored Tier-2 spans in paragraph 1 and 2–3 in paragraph 2, 200–275 visible characters in each paragraph, and 400–550 visible characters across both paragraphs. Do not rely on the builder to add or recolor spans. Escape HTML-sensitive comparison operators and ampersands in authored prose: use `&lt;` and `&gt;` for `<` and `>`, and `&amp;` for `&`. Inside JSON strings, retain only valid Unicode or the required HTML entities; never insert raw comparison brackets that can be interpreted as markup.
+
 Use 2–4 tier-2 spans in paragraph 1 and 2–3 in paragraph 2 (4–7 total); never leave either paragraph unhighlighted. Span 1–4-word noun phrases only, never clauses. Never nest tier-2 spans. Never repeat a highlighted phrase within a card. Tier-2 markup is not in the recall hook or NB metadata. When spans are removed, the prose must remain grammatical and formal.
 
 Use only these eight classes, always with the base `tier2` class:

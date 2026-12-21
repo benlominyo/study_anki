@@ -301,12 +301,14 @@ Each card should follow the example deck pattern:
   | lightblue | Notation, symbol, or named statistic |
 
   The `tier2-lightblue` foreground is `#7bbddc`. Author spans as `<span class="tier2 tier2-{color}">…</span>`. The builder preserves authored spans and validates the contract; it does not invent or recolor highlights. Before returning the cards, perform this per-card editorial check: verify two paragraphs and 2–3 sentences each; 400–550 visible characters; 2–4 spans in paragraph 1 and 2–3 in paragraph 2; 1–4-word noun phrases; at least two core colors; no nested spans, duplicate phrases, unsupported classes, or spans outside the answer paragraphs; and grammatical prose after removing markup.
+
 Preferred PHM4510 example (adapted from the real concentration–response design card; copy the markup pattern and density, not the content):
 
-  ```html
-  <p>When potency or sigmoidicity varies between individuals, the <span class="tier2 tier2-blue">population-average concentration–response curve</span> may not resemble any <span class="tier2 tier2-purple">individual curve</span>. A design optimized around that pooled mean can therefore miss the concentration regions that characterize individual responses.</p>
-  <p>Sampling across the plausible parameter range makes the design more robust to parameter uncertainty and <span class="tier2 tier2-green">between-subject variability</span>. This broader coverage preserves interpretability for individuals whose response differs from the <span class="tier2 tier2-orange">nominal curve</span>.</p>
-  ```
+```html
+<p>When potency or sigmoidicity varies between individuals, the <span class="tier2 tier2-blue">population-average concentration–response curve</span> may not resemble any <span class="tier2 tier2-purple">individual curve</span>. A design optimized around that pooled mean can therefore miss the concentration regions that characterize individual responses.</p>
+<p>Sampling across the plausible parameter range makes the design more robust to parameter uncertainty and <span class="tier2 tier2-green">between-subject variability</span>. This broader coverage preserves interpretability for individuals whose response differs from the <span class="tier2 tier2-orange">nominal curve</span>.</p>
+```
+
 - Estimate the card budget from distinct concepts supported by the source; do not pad with duplicate, thin, or unsupported cards. Interpret a requested count according to its wording: "exactly N" requires N supported cards, while "at least N" is a floor, not a reason to keep adding weak cards. If an exact count cannot be supported, stop and report the source-supported count instead of fabricating content.
 - Before drafting each card, identify a distinct actionable NB operation. If no direct operation fits, narrow the concept and use a truthful adjacent workflow (inspect, query, visualize, simulate, validate, or transform relevant data); never omit the required NB metadata.
 - Recall hooks must use exactly one of the four approved hook colors: blue,

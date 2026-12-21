@@ -66,6 +66,8 @@ success-shaped package containing a malformed card. Each card must have:
 
 Tier-2 authoring is mandatory for every card. Write exactly two back paragraphs, each with 2–3 complete sentences. The visible prose must total 400–550 characters per card (200–275 visible characters per paragraph; raw HTML is typically 500–830 characters). Paragraph 1 explains the core what/how; paragraph 2 adds a real consequence, assumption, caveat, interpretation, or mechanism, never a one-line restatement.
 
+Before handoff, preflight the spec rather than relying on export-time discovery: every card needs exactly two `<p>` paragraphs, 2–4 spans in paragraph 1, 2–3 spans in paragraph 2, 200–275 visible characters per paragraph, and 400–550 visible characters total. Escape prose operators and ampersands as `&lt;`, `&gt;`, and `&amp;`. For a run directory under `anki_runs/<run-name>`, use `../outputs/<filename>.apkg` unless a repository convention intentionally changes the location.
+
 Use 2–4 spans in paragraph 1 and 2–3 in paragraph 2 (4–7 total); never leave either paragraph unhighlighted. Span 1–4-word noun phrases only, never clauses. Do not nest spans, repeat a highlighted phrase within a card, or put Tier-2 markup in Recall-hook or NB metadata. Removing spans must leave grammatical, formal prose.
 
 Use only these eight classes, always with the base `tier2` class:
@@ -134,6 +136,12 @@ not already present in the back. See
 [`DECK_SPEC_TEMPLATE.md`](DECK_SPEC_TEMPLATE.md) for the authoring contract
 and [`ANKI_CARD_GENERATION_PROMPT.md`](ANKI_CARD_GENERATION_PROMPT.md) for
 the OpenClaw generation instructions.
+
+## Copilot/OpenClaw handoff
+
+Copilot may author or revise `deck_spec.json` using the source material and the local authoring contracts. OpenClaw should then receive the spec path, run the canonical builder directly for a new deck, and report the validation failures or package note count. Use `--check` afterward to verify cache reuse.
+
+The builder validates structure and format, but it does not verify source faithfulness or pedagogical quality. Do not ask it to silently rewrite card meaning.
 
 ## License
 
