@@ -18,6 +18,7 @@ from anki_deck_builder import (
     build_deck,
     build_signature,
     cache_path_for,
+    check_spec,
     inspect_spec,
     main,
     normalize_card,
@@ -420,6 +421,13 @@ class BudgetGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             with self.assertRaisesRegex(ValueError, "has no cards"):
                 inspect_spec({"deck_name": "Empty Deck", "cards": []}, spec_root=Path(tmpdir))
+
+    def test_check_spec_returns_normalized_cards(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            spec = {"deck_name": "Checked Deck", "cards": [self.card()]}
+            summary, cards = check_spec(spec, spec_root=Path(tmpdir))
+        self.assertEqual(summary["cards"], 1)
+        self.assertIn('class="callout navy"', cards[0]["back"])
 
     def test_relative_output_is_resolved_from_current_folder(self):
         with tempfile.TemporaryDirectory() as tmpdir:

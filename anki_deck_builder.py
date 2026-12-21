@@ -458,20 +458,6 @@ def normalize_card(card: dict[str, Any], *, deck_name: str, card_index: int) -> 
     return normalized
 
 
-def validate_normalized_card(card: dict[str, Any], *, deck_name: str, card_index: int) -> None:
-    paragraph_count = _meaningful_paragraph_count(str(card["back"]))
-    if paragraph_count != 2:
-        raise _card_error(deck_name, card_index, f"normalized back must contain exactly two meaningful <p> paragraphs; found {paragraph_count}")
-    _validate_tier2_contract(str(card["back"]), deck_name, card_index)
-    hooks = _recall_hook_matches(str(card["back"]))
-    if len(hooks) != 1 or _recall_hook_color(hooks[0]) not in RECALL_HOOK_COLORS:
-        raise _card_error(deck_name, card_index, "normalized card must have exactly one approved Recall hook")
-    back = str(card["back"])
-    if _nb_block_count(back) != 1:
-        raise _card_error(deck_name, card_index, "normalized card must have exactly one NB footer")
-    _validate_nb_footer(back, deck_name, card_index)
-
-
 def normalize_concept_text(text: str) -> str:
     text = html.unescape(text)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -588,7 +574,7 @@ def cache_path_for(output_file: Path) -> Path:
     return output_file.with_name(f"{output_file.name}{BUILD_CACHE_SUFFIX}")
 
 
-def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
+def check_spec(spec: dict[str, Any], *, spec_root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if "deck_name" not in spec:
         raise KeyError("Missing required field: deck_name")
     if "cards" not in spec:
@@ -609,6 +595,7 @@ def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
     tier2_color_spans = {color: 0 for color in TIER2_PALETTE}
     cards_with_key = 0
     card_metrics: list[dict[str, Any]] = []
+    normalized_cards: list[dict[str, Any]] = []
     violations: list[str] = []
 
     for index, entry in enumerate(cards, start=1):
@@ -630,6 +617,7 @@ def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
             violations.append(str(exc))
             continue
 
+        normalized_cards.append(normalized)
         metrics = {"card": index, **metrics}
         card_metrics.append(metrics)
         has_key = bool(re.search(r'class="[^"]*\bkey\b', back))
@@ -649,7 +637,7 @@ def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
     if violations:
         raise CardValidationError("Card validation failed:\n- " + "\n- ".join(violations))
 
-    return {
+    summary = {
         "cards": total_cards,
         "cards_with_key": cards_with_key,
         "cards_with_tier2": cards_with_tier2,
@@ -659,10 +647,16 @@ def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
         **{f"tier2_{color}_spans": count for color, count in tier2_color_spans.items()},
         "card_metrics": card_metrics,
     }
+    return summary, normalized_cards
+
+
+def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
+    summary, _ = check_spec(spec, spec_root=spec_root)
+    return summary
 
 
 def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False, spec_root: Path) -> tuple[Path, dict[str, int], bool]:
-    summary = inspect_spec(spec, spec_root=spec_root)
+    summary, normalized_cards = check_spec(spec, spec_root=spec_root)
     signature = build_signature(spec)
 
     deck_name = str(spec["deck_name"])
@@ -695,12 +689,10 @@ def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False, spe
 
     deck = genanki.Deck(deck_id, deck_name)
 
-    for index, entry in enumerate(spec["cards"], start=1):
-        normalized = normalize_card(entry, deck_name=deck_name, card_index=index)
+    for normalized in normalized_cards:
         front = str(normalized["front"])
         tags = [str(tag) for tag in normalized.get("tags", [])]
         back = str(normalized["back"])
-        validate_normalized_card(normalized, deck_name=deck_name, card_index=index)
         if has_tier2(back):
             tags.append("tier2")
         deck.add_note(genanki.Note(model=model, fields=[front, back], tags=tags))
