@@ -18,6 +18,7 @@ from deck_spec_helpers import (
 )
 
 
+SPEC_ROOT: Path = Path(__file__).resolve().parent
 BUILD_CACHE_SUFFIX = ".build-cache.json"
 NORMALIZATION_CONTRACT_VERSION = "3"
 RECALL_HOOK_COLORS = {"blue", "red", "purple", "navy"}
@@ -478,19 +479,13 @@ def normalize_concept_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
-def workspace_spec_paths(spec_dir: Path) -> list[Path]:
-    workspace_root = spec_dir.parent
-    paths: list[Path] = []
-    for path in workspace_root.rglob("*_spec.json"):
-        if "archive" in path.parts:
-            continue
-        paths.append(path)
-    return paths
+def spec_paths(spec_root: Path) -> list[Path]:
+    return [p for p in spec_root.rglob("*_spec.json") if not {"archive", ".git"} & set(p.parts)]
 
 
-def collect_front_index(spec_dir: Path, current_deck_name: str) -> dict[str, list[str]]:
+def collect_front_index(spec_root: Path, current_deck_name: str) -> dict[str, list[str]]:
     front_index: dict[str, list[str]] = {}
-    for spec_path in workspace_spec_paths(spec_dir):
+    for spec_path in spec_paths(spec_root):
         try:
             candidate = read_spec(spec_path)
         except Exception:
@@ -513,7 +508,7 @@ def collect_front_index(spec_dir: Path, current_deck_name: str) -> dict[str, lis
     return front_index
 
 
-def assert_unique_concepts(spec: dict[str, Any], spec_dir: Path) -> None:
+def assert_unique_concepts(spec: dict[str, Any], spec_root: Path) -> None:
     deck_name = str(spec["deck_name"])
     seen: dict[str, int] = {}
     duplicates_in_spec: set[str] = set()
@@ -531,7 +526,7 @@ def assert_unique_concepts(spec: dict[str, Any], spec_dir: Path) -> None:
             "Split or rewrite the repeated card."
         )
 
-    front_index = collect_front_index(spec_dir, deck_name)
+    front_index = collect_front_index(spec_root, deck_name)
     collisions: list[str] = []
     for entry in spec["cards"]:
         front = normalize_concept_text(str(entry["front"]))
@@ -593,15 +588,17 @@ def cache_path_for(output_file: Path) -> Path:
     return output_file.with_name(f"{output_file.name}{BUILD_CACHE_SUFFIX}")
 
 
-def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
+def inspect_spec(spec: dict[str, Any], *, spec_root: Path) -> dict[str, Any]:
     if "deck_name" not in spec:
         raise KeyError("Missing required field: deck_name")
     if "cards" not in spec:
         raise KeyError("Missing required field: cards")
     if not isinstance(spec["cards"], list):
         raise TypeError("cards must be a list")
+    if not spec["cards"]:
+        raise ValueError(f"Deck {spec['deck_name']!r} has no cards")
 
-    assert_unique_concepts(spec, spec_dir)
+    assert_unique_concepts(spec, spec_root)
 
     cards = spec["cards"]
     total_cards = len(cards)
@@ -664,8 +661,8 @@ def inspect_spec(spec: dict[str, Any], spec_dir: Path) -> dict[str, Any]:
     }
 
 
-def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> tuple[Path, dict[str, int], bool]:
-    summary = inspect_spec(spec, spec_dir)
+def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False, spec_root: Path) -> tuple[Path, dict[str, int], bool]:
+    summary = inspect_spec(spec, spec_root=spec_root)
     signature = build_signature(spec)
 
     deck_name = str(spec["deck_name"])
@@ -734,14 +731,14 @@ def main() -> int:
         spec["output_file"] = str(Path(args.output).resolve())
 
     if args.check:
-        inspect_spec(spec, spec_path.parent)
+        inspect_spec(spec, spec_root=SPEC_ROOT)
         if should_skip_creation(spec, spec_path.parent, force=args.force):
             print("Cache hit: deck can be reused. No regeneration needed.")
             return 0
         print("Cache miss: deck rebuild required for current inputs.")
         return 1
 
-    output_path, summary, cached = build_deck(spec, spec_path.parent, force=args.force)
+    output_path, summary, cached = build_deck(spec, spec_path.parent, force=args.force, spec_root=SPEC_ROOT)
     print(f"{'Reused' if cached else 'Wrote'} {output_path}")
     print(f"Cards: {summary['cards']}")
     print(f"Cards with tier-2 highlights: {summary['cards_with_tier2']}")
