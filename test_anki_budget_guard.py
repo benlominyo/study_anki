@@ -1,9 +1,11 @@
+import genanki
 import json
 import io
 import re
 import sys
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stdout
 from unittest import mock
 from pathlib import Path
@@ -427,6 +429,25 @@ class BudgetGuardTests(unittest.TestCase):
 
             with zipfile.ZipFile(output_path) as package:
                 self.assertIn("collection.anki2", package.namelist())
+
+    def test_failed_write_does_not_leave_a_reusable_broken_deck(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            spec_dir = Path(tmpdir)
+            alpha = {"deck_name": "Stale Deck", "cards": [self.card(front="Alpha question?")], "output_file": "deck.apkg"}
+            beta = {"deck_name": "Stale Deck", "cards": [self.card(front="Beta question?")], "output_file": "deck.apkg"}
+            build_deck(alpha, spec_dir)
+
+            def partial_then_fail(package, path, *args, **kwargs):
+                Path(path).write_bytes(b"PK partial")
+                raise OSError("disk full")
+
+            with mock.patch.object(genanki.Package, "write_to_file", partial_then_fail):
+                with self.assertRaises(OSError):
+                    build_deck(beta, spec_dir)
+
+            _, _, cached = build_deck(alpha, spec_dir)
+            self.assertFalse(cached)
+            self.assertTrue(zipfile.is_zipfile(spec_dir / "deck.apkg"))
 
 
 class Tier2DensityContractTests(unittest.TestCase):

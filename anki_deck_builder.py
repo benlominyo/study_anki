@@ -836,6 +836,7 @@ def build_deck(spec: dict[str, Any], spec_dir: Path, *, force: bool = False) -> 
         deck.add_note(genanki.Note(model=model, fields=[front, back], tags=tags))
 
     pkg = genanki.Package(deck, media_files=media_files)
+    cache_path.unlink(missing_ok=True)
     output_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         pkg.write_to_file(str(output_file))
