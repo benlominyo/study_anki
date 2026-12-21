@@ -537,7 +537,7 @@ def validate_normalized_card(card: dict[str, Any], *, deck_name: str, card_index
 def normalize_concept_text(text: str) -> str:
     text = html.unescape(text)
     text = re.sub(r"<[^>]+>", " ", text)
-    text = re.sub(r"[^0-9A-Za-z]+", " ", text)
+    text = re.sub(r"[\W_]+", " ", text)
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
