@@ -1,3 +1,4 @@
+import anki_deck_builder
 import genanki
 import json
 import io
@@ -410,6 +411,11 @@ class BudgetGuardTests(unittest.TestCase):
             _, _, cached = build_deck(alpha, spec_dir)
             self.assertFalse(cached)
             self.assertTrue(zipfile.is_zipfile(spec_dir / "deck.apkg"))
+
+    def test_empty_deck_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with self.assertRaisesRegex(ValueError, "has no cards"):
+                inspect_spec({"deck_name": "Empty Deck", "cards": []}, spec_root=Path(tmpdir))
 
     def test_relative_output_is_resolved_from_current_folder(self):
         with tempfile.TemporaryDirectory() as tmpdir:
