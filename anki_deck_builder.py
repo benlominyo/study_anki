@@ -861,7 +861,7 @@ def main() -> int:
     spec = read_spec(spec_path)
     if args.output:
         spec = dict(spec)
-        spec["output_file"] = args.output
+        spec["output_file"] = str(Path(args.output).resolve())
 
     if args.check:
         inspect_spec(spec, spec_path.parent)
